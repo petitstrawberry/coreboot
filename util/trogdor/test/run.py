@@ -5,7 +5,8 @@
 Usage: python3 test/run.py [--fd TROGDOR.fd] [CASE...]
 
 Run toolchain.sh and edk2.sh first. QEMU has none of the SC7180 devices, so
-this covers the handoff, SMBIOS, GOP and xHCI registration, not the hardware.
+this covers the handoff, SMBIOS, GOP, xHCI registration and the choice of the
+device tree, not the hardware.
 Logs and screenshots are in build/test.
 """
 import argparse
@@ -87,9 +88,23 @@ MEMORY = record(1, b''.join(struct.pack('<QQI', *r) for r in (
     (0x80000000, 0x900000, 2), (0x80900000, 0xFF600000, 1), (0x17FF00000, 0x80000, 16))))
 
 
-def coachz(base, broken=False):
+def ids(revision, sku):
+    return record(0x40, struct.pack('<QIII', 0, revision, 0, sku))
+
+
+def old_ids(revision, sku):
+    """What coreboot had before it put them in one record."""
+    return record(0x25, struct.pack('<I', revision)) + record(0x2D, struct.pack('<I', sku))
+
+
+def coachz(base, *more, broken=False):
     return table(record(4, b'fake\0'), MEMORY, board('Google', 'Coachz'),
-                 framebuffer(base, 2160, 1440), broken=broken)
+                 framebuffer(base, 2160, 1440), *more, broken=broken)
+
+
+def homestar(revision):
+    return table(MEMORY, board('Google', 'Homestar'), framebuffer(SCANOUT, 1920, 1080),
+                 ids(revision, 1))
 
 
 def stub(x0, entry):
@@ -201,6 +216,7 @@ def boot(name, args, shot):
 NONE = ('none', 'Google', 'Trogdor', 2048)
 COACHZ = ('coreboot table', 'HP', 'Chromebook x2 11 (Coachz)', 4096)
 HOMESTAR = ('Homestar marker', 'Lenovo', 'Duet 5 Chromebook (Homestar)', 8192)
+HOMESTAR_TABLE = ('coreboot table', *HOMESTAR[1:3], 4096)
 LAZOR = ('coreboot table', 'Google', 'Lazor', 4096)
 
 # name: (how to start, coreboot node or x0, blobs, screen, expected result)
@@ -221,6 +237,36 @@ CASES = {
                        (WRAP_SCANOUT, 2160, 1440), COACHZ),
     'wrapper_no_table': ('wrapper', 0, {}, None, NONE),
 }
+# The same with the IDs of a board: name, records, name of the tree to expect.
+for _name, _table, _result, _size in (
+        ('coachz_rev3', coachz(SCANOUT, ids(3, 1)), COACHZ, (2160, 1440)),
+        ('coachz_rev3_lte', coachz(SCANOUT, ids(3, 0)), COACHZ, (2160, 1440)),
+        ('coachz_rev2_lte', coachz(SCANOUT, ids(2, 0)), COACHZ, (2160, 1440)),
+        ('coachz_old_ids', coachz(SCANOUT, old_ids(1, 4)), COACHZ, (2160, 1440)),
+        ('homestar_rev23', homestar(23), HOMESTAR_TABLE, (1920, 1080)),
+        ('homestar_rev3', homestar(3), HOMESTAR_TABLE, (1920, 1080)),
+        ('homestar_rev4', homestar(4), HOMESTAR_TABLE, (1920, 1080))):
+    CASES[_name] = ('dtb', TABLE2, {TABLE2: _table}, (SCANOUT, *_size), _result)
+
+# The name of the device tree that the operating system gets, or 'none' with a
+# warning. Cases without a board get nothing.
+DTBS = {
+    'coachz_forward': 'google,coachz', 'coachz_in_ram': 'google,coachz',
+    'scanout_in_ram': 'google,coachz', 'wrapper_coachz': 'google,coachz',
+    'homestar_marker': 'google,homestar', 'unknown_board': 'none',
+    'coachz_rev3': 'google,coachz', 'coachz_rev3_lte': 'google,coachz-sku0',
+    'coachz_rev2_lte': 'google,coachz-rev2-sku0', 'coachz_old_ids': 'google,coachz-rev1',
+    'homestar_rev23': 'google,homestar-rev23',
+    'homestar_rev3': 'google,homestar-rev3', 'homestar_rev4': 'google,homestar',
+}
+
+
+def dtb_used(log):
+    found = re.findall(r'^Trogdor DTB: found (.*)$', log, re.M)
+    installed = 'Trogdor DTB: install: Success' in log
+    if 'This firmware has no device tree for google,' in log:
+        return 'both' if installed else 'none'
+    return found[0] if installed and len(found) == 1 else None
 
 
 def check(name, fd, wrapper):
@@ -256,6 +302,7 @@ def check(name, fd, wrapper):
         ('graphics console', has('^Graphics Console Started') == bool(shot)),
         ('screen buffer in RAM rejected',
          has('^TrogdorGopEntry: cannot map') == (name == 'scanout_in_ram')),
+        ('device tree', dtb_used(log) == DTBS.get(name)),
         ('screen contents', drawn is not False and (drawn is None) == (shot is None)),
     ) if not good]
 

@@ -14,6 +14,12 @@ tc=$here/build/tc
 log=$here/build/edk2-${dsc%.dsc}-$target.log
 test -x "$tc/clang" || { echo "Run toolchain.sh first" >&2; exit 1; }
 
+defs=()
+if [[ $dsc == Trogdor.dsc ]]; then
+    bash "$here/dtb.sh"
+    defs=(-D "TROGDOR_DTBS=$here/build/dtb/trogdor.dtbs")
+fi
+
 cd "$edk2"
 for sub in BaseTools/Source/C/BrotliCompress/brotli \
            MdeModulePkg/Library/BrotliCustomDecompressLib/brotli \
@@ -54,7 +60,7 @@ set --
 source ./edksetup.sh >/dev/null
 set -eu
 if ! build -a AARCH64 -t CLANGDWARF -b "$target" -p "ArmVirtPkg/$dsc" -n "$jobs" \
-        --conf="$CONF_PATH" >"$log" 2>&1; then
+        --conf="$CONF_PATH" ${defs[@]+"${defs[@]}"} >"$log" 2>&1; then
     grep -nE ': (fatal )?error|error [0-9A-F]{4}|undefined symbol' "$log" | head -20
     tail -8 "$log"
     echo "Failed, see $log" >&2
