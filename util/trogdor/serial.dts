@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+/dts-v1/;
+/ {
+    #address-cells = <2>;
+    #size-cells = <2>;
+    compatible = "google,trogdor", "qcom,sc7180";
+    interrupt-parent = <&gic>;
+    chosen { stdout-path = "/serial@a88000"; };
+    firmware {
+        #address-cells = <2>;
+        #size-cells = <2>;
+        ranges;
+        coreboot {
+            compatible = "coreboot";
+            // Placeholder that entry.S overwrites with the coreboot table
+            // address and size from x0, or with zeros when there is none.
+            reg = <0xc0eb7ab1 0xc0eb7ab2 0xc0eb7ab3 0xc0eb7ab4>;
+        };
+    };
+    psci {
+        compatible = "arm,psci-1.0", "arm,psci-0.2";
+        method = "smc";
+    };
+    serial@a88000 {
+        compatible = "qcom,geni-debug-uart";
+        reg = <0 0xa88000 0 0x4000>;
+    };
+    memory@a4000000 {
+        device_type = "memory";
+        reg = <0 0xa4000000 0 0x06000000>;
+    };
+    gic: interrupt-controller@17a00000 {
+        compatible = "arm,gic-v3";
+        #address-cells = <0>;
+        #interrupt-cells = <3>;
+        interrupt-controller;
+        reg = <0 0x17a00000 0 0x10000>, <0 0x17a60000 0 0x100000>;
+    };
+    timer {
+        compatible = "arm,armv8-timer";
+        interrupts = <1 1 8>, <1 2 8>, <1 3 8>, <1 0 8>;
+    };
+};
